@@ -3,3 +3,14 @@
 # La app solo genera partes si en el PDF aparece alguno de estos códigos.
 # Para quitar a alguien, borra su línea o ponle # delante.
 1.728
+1.142
+1.953
+1.808
+1.889
+1.084
+1.734
+1.668
+1.706
+1.898
+1.864
+1.634
