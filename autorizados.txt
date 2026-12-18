@@ -1,5 +1,4 @@
 # CÓDIGOS DE CENSO AUTORIZADOS (uno por línea).
-# Con o sin punto: 1.953 o 1953 es lo mismo.
 # La app solo genera partes si en el PDF aparece alguno de estos códigos.
 # Para quitar a alguien, borra su línea o ponle # delante.
 1.728
@@ -16,3 +15,4 @@
 1.634
 1.455
 1.335
+1.929
