@@ -1,5 +1,13 @@
-const V='partes-v3';
+const V='partes-v4';
 const FILES=['./','index.html','manifest.webmanifest','icon-192.png','icon-512.png','pdf.min.js','pdf.worker.min.js','html2canvas.min.js','autorizados.txt'];
-self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>Promise.all(FILES.map(f=>c.add(f).catch(()=>{})))).then(()=>self.skipWaiting()))});
+const key=r=>{const u=new URL(r.url);return u.origin+u.pathname};
+self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>Promise.all(FILES.map(f=>c.add(new Request(f,{cache:'reload'})).catch(()=>{})))).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==V).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
-self.addEventListener('fetch',e=>{if(e.request.method!=='GET')return;if(new URL(e.request.url).pathname.endsWith('/autorizados.txt')){e.respondWith(fetch(e.request).then(n=>{const c=n.clone();caches.open(V).then(ch=>ch.put('autorizados.txt',c));return n}).catch(()=>caches.match('autorizados.txt',{ignoreSearch:true})));return}e.respondWith(caches.match(e.request,{ignoreSearch:true}).then(r=>r||fetch(e.request).then(n=>{const c=n.clone();caches.open(V).then(ch=>ch.put(e.request,c));return n}).catch(()=>caches.match('index.html'))))});
+// Primero red (así siempre carga la versión nueva); sin conexión, usa la copia guardada.
+self.addEventListener('fetch',e=>{
+  if(e.request.method!=='GET')return;
+  e.respondWith(fetch(e.request,{cache:'no-cache'}).then(n=>{
+    if(n.ok){const c=n.clone();caches.open(V).then(ch=>ch.put(key(e.request),c))}
+    return n;
+  }).catch(()=>caches.match(key(e.request)).then(r=>r||caches.match('index.html'))));
+});
