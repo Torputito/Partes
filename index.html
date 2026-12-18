@@ -32,16 +32,37 @@ input[type=file]{display:none}
 .hint{color:var(--mut);font-size:13px}
 @page{size:A4 landscape;margin:12mm}
 @media print{body{background:#fff;padding:0}.ui{display:none}.wrap{border:0;margin:0;overflow:visible}.parte{zoom:1.05;page-break-after:always}.parte:last-child{page-break-after:auto}}
+@media print and (orientation:portrait),print and (max-width:800px){.wrap{position:relative;width:620px;height:902px;overflow:hidden;margin:0}.parte{zoom:1;position:absolute;top:0;left:620px;transform-origin:0 0;transform:rotate(90deg) scale(.94)}}
+.wrap.h{display:none!important}
+.tabs{display:flex;gap:8px;margin:12px 0}.tabs button{flex:1;padding:12px;border:1px solid var(--bd);border-radius:10px;background:var(--card);color:var(--fg);font:600 15px -apple-system,Arial,sans-serif}.tabs button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]) .tabs button.on{color:#111}}
+.parte.tti{font-family:Calibri,Carlito,"Segoe UI",Arial,sans-serif;color:#111}
+.parte.tti td{font-size:11px;padding:0 3px}
+.parte.tti table{height:auto}
+.parte.tti td.bx,.parte.tti td.th{border:1px solid #444;background:#fff}
+.parte.tti td.th{font-weight:400;text-align:center;white-space:normal;line-height:1.1}
+.parte.tti td.ul{border-bottom:1px solid #444}
+.parte.tti td.bd{font-weight:700}
+.parte.tti td.dl{border-bottom:3px double #444;height:6px;padding:0}
+.parte.tti td.ti{font-size:14px;font-weight:400;letter-spacing:.3px}
+.parte.tti td.s{font-size:10px}
+.parte.tti .logo{display:flex;align-items:center;justify-content:flex-end;gap:8px;color:#3b78d1;margin:8px 30px 0 0}
+.parte.tti .lc{width:44px;height:44px;border-radius:50%;background:#3b78d1;color:#fff;font:700 15px Arial,sans-serif;display:flex;align-items:center;justify-content:center}
+.parte.tti .lt b{display:block;font:900 28px Arial,sans-serif;letter-spacing:3px;line-height:1}
+.parte.tti .lt span{display:block;font:11px Arial,sans-serif;letter-spacing:1.5px;text-align:center;margin-top:2px}
 </style></head><body>
 <div class="ui">
 <h1>Partes de Movimientos</h1>
 <p class="sub">Sube la hoja de contratación (PDF) y se generan los partes.</p>
 <label class="btn" for="f">Subir PDF</label><input id="f" type="file" accept="application/pdf,.pdf">
 <div id="info"></div>
+<div id="tabs" class="tabs"></div>
+<button id="pdfbtn" class="btn" style="display:none;width:100%;border:0;font:600 16px -apple-system,Arial,sans-serif;margin-top:8px;cursor:pointer">Guardar PDF</button>
 </div>
 <div id="out"></div>
 <script src="pdf.min.js"></script>
 <script src="pdf.worker.min.js"></script>
+<script src="html2canvas.min.js"></script>
 <script>
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=id=>document.getElementById(id);
@@ -66,6 +87,7 @@ async function readPdf(buf){
 
 function parse(lines){
   const txt=lines.join('\n'),d={};
+  d.emp=(/TTI/i.test(txt)&&!/APM\s*TERMINALS/i.test(txt))?'tti':'apm';
   d.fecha=(txt.match(/(\d{2}\/\d{2}\/\d{4})/)||[])[1]||'';
   d.pet=(txt.match(/Petici[oó]n:?\s*(\d{5,})/i)||txt.match(/\b(\d{7})\b/)||[])[1]||'';
   let b=((txt.match(/Buque:\s*(.*?)(?:\s+Muelle:|$)/m)||[])[1]||'').trim();
@@ -75,8 +97,8 @@ function parse(lines){
   const m=txt.match(/N[ºo°]?\s*de\s*Manos:?\s*(\d)/i)||txt.match(/\b(\d)\s*CO\b/);
   d.manos=Math.min(3,Math.max(1,m?+m[1]:1));
   d.w=[];
-  const re=/(\d{1,3}(?:\.\d{3})?)\s+([A-ZÁÉÍÓÚÑÜ][A-ZÁÉÍÓÚÑÜ.'\- ]*?)\s+(\d)\s+(CAP|SOBOR|PORT|COND|AMANT|BORDO|TIERRA)\s+\d\b/g;
-  for(const l of lines){let x;re.lastIndex=0;while((x=re.exec(l)))d.w.push({n:x[2].trim(),m:+x[3],c:x[4]})}
+  const re=/(\d{1,3}(?:\.\d{3})?)\s+([A-ZÁÉÍÓÚÑÜ][A-ZÁÉÍÓÚÑÜ.'\- ]*?)\s+(\d)\s+([A-Z]{3,8})\s+\d\b/g;
+  for(const l of lines){let x;re.lastIndex=0;while((x=re.exec(l)))d.w.push({n:x[2].trim(),m:+x[3],c:x[4],k:x[1].replace(/\D/g,'')})}
   d.port=d.w.filter(w=>w.c==='PORT').map(w=>w.n);
   return d;
 }
@@ -93,7 +115,7 @@ function tr(cells,h){
   return '<tr style="height:'+h+'px">'+cells.map(([s,t,c,rs])=>'<td colspan="'+s+'"'+(rs?' rowspan="'+rs+'"':'')+' class="'+(c||'')+'">'+esc(t)+'</td>').join('')+'</tr>';
 }
 
-function parte(d,mano,warns){
+function parteAPM(d,mano,warns){
   const W=[14,16,9,9,9,13,11,11,20,24,15,15];
   const cg='<colgroup>'+W.map(w=>'<col style="width:'+w/1.66+'%">').join('')+'</colgroup>';
   const pick=c=>(d.w.find(w=>w.m===mano&&w.c===c)||{}).n||'';
@@ -126,6 +148,91 @@ function parte(d,mano,warns){
   return '<div class="wrap"><div class="parte">'+h+'</table></div></div>';
 }
 
+function tbl(ws,rows,style){const t=ws.reduce((a,b)=>a+b,0);return '<table'+(style?' style="'+style+'"':'')+'><colgroup>'+ws.map(w=>'<col style="width:'+(w/t*100).toFixed(3)+'%">').join('')+'</colgroup>'+rows.join('')+'</table>'}
+function parteTTI(d,mano,warns){
+  const pick=re=>(d.w.find(w=>w.m===mano&&re.test(w.c))||{}).n||'';
+  const ops=d.w.filter(w=>w.m===mano&&/^SHUT/.test(w.c)).map(w=>w.n);
+  if(ops.length>3)warns.push('Mano '+mano+': hay '+ops.length+' operadores de shuttle; solo caben 3, los demás no se incluyen.');
+  const pat=PAT[d.manos][mano-1],hs=horas(d);
+  const de=d.ini==null?'':pad(d.ini)+':00',a=d.fin==null?'':pad(d.fin)+':00';
+  let h=tbl([1],[tr([[1,'PARTE DE MOVIMIENTOS','ti c']],26),tr([[1,'','dl']],8)]);
+  h+=tbl([177,30,90,250,190,190,165,165,160,140,60,110],[
+    tr([[1,'CONTROLADOR DE MERCANCIAS','th s',3],[1,''],[1,'BARCO:','r'],[1,d.buque,'ul fit'],[1,'ATRAQUE:','r'],[1,'','ul'],[1,'PORTAINER:','r'],[1,'','ul'],[1,'Jornada de','r'],[1,de,'ul c'],[1,'a','c'],[1,a,'ul c']],22),
+    tr([[1,''],[1,'VIAJE:','r'],[1,'','ul'],[1,'COMIENZO OPERACIONES:','r s'],[1,'','ul'],[1,'PRIMER CONT:','r'],[1,'','ul'],[1,'mano de','r'],[3,'','ul']],22),
+    tr([[1,''],[1,'FECHA:','r'],[1,d.fecha,'ul fit'],[1,'FIN OPERACIONES:','r'],[1,'','ul'],[1,'ÚLTIMO CONT:','r'],[1,'','ul'],[4,'']],22)
+  ],'width:85%;margin:6px 0 8px');
+  const rows=[tr([[1,'De - a','th',2],[1,'Single','th',2],[1,'Twins','th',2],[1,'total Izadas por hora','th',2],[2,'Ganchos','th'],[1,'otros','th',2],[1,'tapas','th',2],[1,'Total Sencillos','th',2],[1,'Demoras e Incidencias','th',2],[1,'Gruistas','th',2]],24),tr([[1,'20','th'],[1,'40','th']],16)];
+  for(let i=0;i<9;i++){
+    const g=i<hs.length?(d.port[pat[i]]||''):'';
+    const c=[[1,hs[i]||'','bx c']];for(let k=0;k<8;k++)c.push([1,'','bx']);
+    c.push([1,'','bx'],[1,g,'bx n']);rows.push(tr(c,25));
+  }
+  const t=[[1,'Totales','bx c']];for(let k=0;k<10;k++)t.push([1,'','bx']);rows.push(tr(t,24));
+  h+=tbl([170,120,100,145,90,90,100,95,165,640,310],rows);
+  const bl=(last,b)=>tr([[1,'Mov. de 1 solo cont.:',b?'bd':''],[1,'','ul'],[1,'+ Movs. Twin(una izada):','s'],[1,'','ul'],[1,'x 1,5=',b?'bd':''],[1,'','ul'],[1,'+ Movs. En remate:','s'],[1,'','ul'],[1,last,'s'],[1,'','ul']],26);
+  h+=tbl([20,12,19,8,7,9,14,8,12,11],[bl('Total Mov. a facturar:',0),bl('Total conts:',1)],'border:1px solid #444;margin:8px 0 6px');
+  const cr=[['Capataz',pick(/^CAP/)],['Sobordista',pick(/^SOBOR/)],['Controlador',pick(/^CONTR/)],['Amantero',pick(/^AMANT/)]];
+  h+=tbl([190,370,80,110,200,130,340,605],cr.map((r,i)=>tr([[1,r[0]+':','r'],[1,r[1],'ul fit'],[1,''],[1,'Shuttle:','r'],[1,'','ul'],[1,'Operador:','r'],[1,i<3?(ops[i]||''):'','ul fit'],[1,'']],24)));
+  h+='<div class="logo"><div class="lc">TTI</div><div class="lt"><b>TTI ALGECIRAS</b><span>Total Terminal International Algeciras</span></div></div>';
+  return '<div class="wrap"><div class="parte tti">'+h+'</div></div>';
+}
+function parte(d,m,w){return d.emp==='tti'?parteTTI(d,m,w):parteAPM(d,m,w)}
+let cur=0;
+async function autorizado(d){
+  let txt=null;
+  try{const r=await fetch('autorizados.txt?'+Date.now(),{cache:'no-store'});if(!r.ok)throw 0;txt=await r.text()}
+  catch(e){try{const r=await caches.match('autorizados.txt');if(r)txt=await r.text()}catch(e2){}}
+  if(txt===null)throw new Error('No se pudo comprobar la lista de autorizados. Conéctate una vez para descargarla.');
+  const L=txt.split(/\r?\n/).map(l=>l.replace(/#.*/,'').replace(/\D/g,'')).filter(Boolean);
+  return d.w.some(w=>L.includes(w.k));
+}
+function makePdf(j,w,h){
+  const W=842,H=595,m=14,aw=W-2*m,ah=H-2*m;let iw=aw,ih=aw*h/w;if(ih>ah){ih=ah;iw=ah*w/h}
+  const x=(W-iw)/2,y=(H-ih)/2,enc=new TextEncoder(),parts=[],offs=[];let len=0;
+  const add=b=>{const u=typeof b==='string'?enc.encode(b):b;parts.push(u);len+=u.length};
+  const obj=(n,body)=>{offs[n]=len;add(n+' 0 obj\n'+body+'\nendobj\n')};
+  add('%PDF-1.4\n');
+  obj(1,'<</Type/Catalog/Pages 2 0 R>>');
+  obj(2,'<</Type/Pages/Kids[3 0 R]/Count 1>>');
+  obj(3,'<</Type/Page/Parent 2 0 R/MediaBox[0 0 '+W+' '+H+']/Resources<</XObject<</Im0 4 0 R>>>>/Contents 5 0 R>>');
+  offs[4]=len;add('4 0 obj\n<</Type/XObject/Subtype/Image/Width '+w+'/Height '+h+'/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length '+j.length+'>>\nstream\n');add(j);add('\nendstream\nendobj\n');
+  const cs='q '+iw.toFixed(2)+' 0 0 '+ih.toFixed(2)+' '+x.toFixed(2)+' '+y.toFixed(2)+' cm /Im0 Do Q';
+  obj(5,'<</Length '+cs.length+'>>\nstream\n'+cs+'\nendstream');
+  const xr=len;let t='xref\n0 6\n0000000000 65535 f \n';
+  for(let i=1;i<=5;i++)t+=String(offs[i]).padStart(10,'0')+' 00000 n \n';
+  add(t+'trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n'+xr+'\n%%EOF');
+  return new Blob(parts,{type:'application/pdf'});
+}
+async function pdfOf(el){
+  const host=document.createElement('div');host.style.cssText='position:fixed;left:-10000px;top:0;width:960px';
+  host.appendChild(el.cloneNode(true));document.body.appendChild(host);
+  try{
+    const cv=await html2canvas(host.firstChild,{scale:3,backgroundColor:'#ffffff',windowWidth:1000});
+    const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',0.92));
+    return makePdf(new Uint8Array(await blob.arrayBuffer()),cv.width,cv.height);
+  }finally{host.remove()}
+}
+async function guardar(i,d,ws){
+  const b=$('pdfbtn'),t=b.textContent;b.disabled=true;b.textContent='Generando PDF…';
+  try{
+    if(typeof html2canvas==='undefined')throw new Error('Falta html2canvas.min.js');
+    const pdf=await pdfOf(ws[i].querySelector('.parte'));
+    const name=('Parte_'+(d.buque||'sin-buque')+'_'+d.fecha+'_mano'+(i+1)).replace(/[\/\\\s]+/g,'_')+'.pdf';
+    let dl=null;try{dl=await (window.claude&&window.claude.use('downloads'))}catch(e){}
+    if(dl)await dl.save({filename:name,data:pdf});
+    else{
+      const f=new File([pdf],name,{type:'application/pdf'});
+      if(navigator.canShare&&navigator.canShare({files:[f]}))await navigator.share({files:[f]});
+      else{const a=document.createElement('a');a.href=URL.createObjectURL(pdf);a.download=name;a.click()}
+    }
+    b.textContent=t;
+  }catch(e){
+    b.textContent=(e&&(e.code==='declined'||e.name==='AbortError'))?t:'No se pudo crear el PDF';
+    if(b.textContent!==t)setTimeout(()=>{b.textContent=t},3000);
+  }
+  b.disabled=false;
+}
+
 $('f').addEventListener('change',async e=>{
   const f=e.target.files[0];if(!f)return;
   if(typeof pdfjsLib==='undefined'){$('info').innerHTML='<div class="card err">Faltan los archivos pdf.min.js y pdf.worker.min.js junto a la app. Mira el LEEME.</div>';return}
@@ -133,6 +240,9 @@ $('f').addEventListener('change',async e=>{
   try{
     const d=parse(await readPdf(await f.arrayBuffer()));
     if(!d.w.length)throw new Error('No he encontrado trabajadores en el PDF. ¿Es una hoja de contratación?');
+    if(!(await autorizado(d))){$('info').innerHTML='<div class="card err">No tienes derecho a usar la app, contacta con el autor y hazle la pelota para que te de permiso.</div>';return}
+    const okv=d.emp==='tti'?d.w.some(w=>/^SHUT/.test(w.c)):d.w.some(w=>w.c==='COND');
+    if(!okv)throw new Error('Petición no válida');
     const warns=[];
     if(d.ini==null)warns.push('No he podido leer la jornada: faltan las horas.');
     if(!d.buque)warns.push('Buque sin confirmar o no encontrado: se deja vacío.');
@@ -142,8 +252,14 @@ $('f').addEventListener('change',async e=>{
     if(d.port.length<need)warns.push('Hay '+d.port.length+' PORT y el patrón usa hasta '+need+'; algunos gruistas quedan vacíos.');
     const out=[];for(let m=1;m<=d.manos;m++)out.push(parte(d,m,warns));
     $('out').innerHTML=out.join('');
-    document.querySelectorAll('.parte td.n,.parte td.fit').forEach(td=>{let s=td.classList.contains('n')?8:10;td.style.fontSize=s+'px';while(td.scrollWidth>td.clientWidth+0.5&&s>5){s-=0.25;td.style.fontSize=s+'px'}});
-    $('info').innerHTML='<div class="card"><div><b>Buque</b>'+esc(d.buque||'—')+'</div><div><b>Fecha</b>'+esc(d.fecha)+'</div><div><b>Petición</b>'+esc(d.pet)+'</div><div><b>Jornada</b>'+(d.ini==null?'—':pad(d.ini)+'-'+pad(d.fin))+'</div><div><b>Manos</b>'+d.manos+' → '+d.manos+' parte'+(d.manos>1?'s':'')+'</div>'+warns.map(w=>'<div class="warn">⚠ '+esc(w)+'</div>').join('')+'</div><p class="hint">Desliza cada parte en horizontal para verlo entero. Para imprimir o guardar en PDF usa Exportar → PDF en el menú del artefacto.</p>';
+    const fit=()=>document.querySelectorAll('.parte td.n,.parte td.fit').forEach(td=>{if(!td.clientWidth)return;let s=td.classList.contains('n')?8:10;td.style.fontSize=s+'px';while(td.scrollWidth>td.clientWidth+0.5&&s>5){s-=0.25;td.style.fontSize=s+'px'}});
+    const ws=[...document.querySelectorAll('.wrap')];
+    const show=i=>{ws.forEach((w,k)=>w.classList.toggle('h',k!==i));document.querySelectorAll('#tabs button').forEach((b,k)=>b.classList.toggle('on',k===i));cur=i;$('pdfbtn').textContent='Guardar PDF'+(d.manos>1?' · mano '+(i+1):'');fit()};
+    $('tabs').innerHTML=d.manos>1?ws.map((_,k)=>'<button>Parte mano '+(k+1)+'</button>').join(''):'';
+    document.querySelectorAll('#tabs button').forEach((b,k)=>b.onclick=()=>show(k));
+    show(0);
+    const pb=$('pdfbtn');pb.style.display='block';pb.onclick=()=>guardar(cur,d,ws);
+    $('info').innerHTML='<div class="card"><div><b>Empresa</b>'+(d.emp==='tti'?'TTI Algeciras':'APM Terminals')+'</div><div><b>Buque</b>'+esc(d.buque||'—')+'</div><div><b>Fecha</b>'+esc(d.fecha)+'</div><div><b>Petición</b>'+esc(d.pet)+'</div><div><b>Jornada</b>'+(d.ini==null?'—':pad(d.ini)+'-'+pad(d.fin))+'</div><div><b>Manos</b>'+d.manos+' → '+d.manos+' parte'+(d.manos>1?'s':'')+'</div>'+warns.map(w=>'<div class="warn">⚠ '+esc(w)+'</div>').join('')+'</div><p class="hint">Elige la mano arriba y pulsa «Guardar PDF»: sale en un folio A4 horizontal, sin fecha ni dirección web, listo para imprimir desde Archivos o Compartir → Imprimir. Desliza en horizontal para verlo entero.</p>';
   }catch(err){$('info').innerHTML='<div class="card err">'+esc(err.message||err)+'</div>'}
 });
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
