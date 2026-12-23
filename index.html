@@ -55,6 +55,8 @@ input[type=file]{display:none}
 <h1>Partes de Movimientos</h1>
 <p class="sub">Sube la hoja de contratación (PDF) y se generan los partes.</p>
 <label class="btn" for="f">Subir PDF</label><input id="f" type="file" accept="application/pdf,.pdf">
+<button id="lk" class="btn" style="width:100%;border:0;font:600 16px -apple-system,Arial,sans-serif;margin-top:10px;cursor:pointer">Abrir desde enlace</button>
+<div id="lkb" style="display:none;margin-top:10px"><input id="u" type="url" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="Pega aquí el enlace del PDF" style="box-sizing:border-box;width:100%;padding:12px;font-size:16px;border:1px solid var(--bd);border-radius:10px;background:var(--card);color:var(--fg)"><button id="ug" class="btn" style="width:100%;border:0;font:600 16px -apple-system,Arial,sans-serif;margin-top:8px;cursor:pointer">Cargar</button></div>
 <div id="info"></div>
 <div id="tabs" class="tabs"></div>
 <button id="pdfbtn" class="btn" style="display:none;width:100%;border:0;font:600 16px -apple-system,Arial,sans-serif;margin-top:8px;cursor:pointer">Guardar PDF</button>
@@ -159,7 +161,7 @@ function parteTTI(d,mano,warns){
   h+=tbl([177,30,90,250,190,190,165,165,160,140,60,110],[
     tr([[1,'CONTROLADOR DE MERCANCIAS','th s',3],[1,''],[1,'BARCO:','r'],[1,d.buque,'ul fit'],[1,'ATRAQUE:','r'],[1,'','ul'],[1,'PORTAINER:','r'],[1,'','ul'],[1,'Jornada de','r'],[1,de,'ul c'],[1,'a','c'],[1,a,'ul c']],22),
     tr([[1,''],[1,'VIAJE:','r'],[1,'','ul'],[1,'COMIENZO OPERACIONES:','r s'],[1,'','ul'],[1,'PRIMER CONT:','r'],[1,'','ul'],[1,'mano de','r'],[3,'','ul']],22),
-    tr([[1,''],[1,'FECHA:','r'],[1,d.fecha,'ul fit'],[1,'FIN OPERACIONES:','r'],[1,'','ul'],[1,'ÚLTIMO CONT:','r'],[1,'','ul'],[4,'']],22)
+    tr([[1,''],[1,'FECHA:','r'],[1,d.fecha,'ul fit'],[1,'FIN OPERACIONES:','r'],[1,'','ul'],[1,'ÚLTIMO CONT:','r'],[1,'','ul'],[1,'petición','r'],[3,d.pet,'ul fit']],22)
   ],'width:85%;margin:6px 0 8px');
   const rows=[tr([[1,'De - a','th',2],[1,'Single','th',2],[1,'Twins','th',2],[1,'total Izadas por hora','th',2],[2,'Ganchos','th'],[1,'otros','th',2],[1,'tapas','th',2],[1,'Total Sencillos','th',2],[1,'Demoras e Incidencias','th',2],[1,'Gruistas','th',2]],24),tr([[1,'20','th'],[1,'40','th']],16)];
   for(let i=0;i<9;i++){
@@ -233,12 +235,25 @@ async function guardar(i,d,ws){
   b.disabled=false;
 }
 
-$('f').addEventListener('change',async e=>{
-  const f=e.target.files[0];if(!f)return;
+$('f').addEventListener('change',e=>{const f=e.target.files[0];if(f)procesar(()=>f.arrayBuffer())});
+$('lk').onclick=()=>{const b=$('lkb');const ab=b.style.display==='none';b.style.display=ab?'block':'none';if(ab)$('u').focus()};
+$('ug').onclick=()=>{
+  const u=$('u').value.trim();
+  if(!/^https?:\/\//i.test(u)){$('info').innerHTML='<div class="card err">Pega un enlace que empiece por http:// o https://</div>';return}
+  procesar(async()=>{
+    let r;
+    try{r=await fetch(u)}catch(e){throw new Error('No he podido descargar el PDF desde ese enlace. Suele ser porque esa web no permite que otras páginas lo lean o porque pide iniciar sesión. Descárgalo y súbelo con «Subir PDF».')}
+    if(!r.ok)throw new Error('El enlace no responde ('+r.status+'). Descárgalo y súbelo con «Subir PDF».');
+    const b=await r.arrayBuffer();
+    if(String.fromCharCode(...new Uint8Array(b.slice(0,5)))!=='%PDF-')throw new Error('Ese enlace no es un PDF. Descárgalo y súbelo con «Subir PDF».');
+    return b;
+  });
+};
+async function procesar(getBuf){
   if(typeof pdfjsLib==='undefined'){$('info').innerHTML='<div class="card err">Faltan los archivos pdf.min.js y pdf.worker.min.js junto a la app. Mira el LEEME.</div>';return}
   $('info').innerHTML='<div class="card">Leyendo PDF…</div>';$('out').innerHTML='';
   try{
-    const d=parse(await readPdf(await f.arrayBuffer()));
+    const d=parse(await readPdf(await getBuf()));
     if(!d.w.length)throw new Error('No he encontrado trabajadores en el PDF. ¿Es una hoja de contratación?');
     if(!(await autorizado(d))){$('info').innerHTML='<div class="card err">No tienes derecho a usar la app, contacta con el autor y hazle la pelota para que te de permiso.</div>';return}
     const okv=d.emp==='tti'?d.w.some(w=>/^SHUT/.test(w.c)):d.w.some(w=>w.c==='COND');
@@ -261,6 +276,6 @@ $('f').addEventListener('change',async e=>{
     const pb=$('pdfbtn');pb.style.display='block';pb.onclick=()=>guardar(cur,d,ws);
     $('info').innerHTML='<div class="card"><div><b>Empresa</b>'+(d.emp==='tti'?'TTI Algeciras':'APM Terminals')+'</div><div><b>Buque</b>'+esc(d.buque||'—')+'</div><div><b>Fecha</b>'+esc(d.fecha)+'</div><div><b>Petición</b>'+esc(d.pet)+'</div><div><b>Jornada</b>'+(d.ini==null?'—':pad(d.ini)+'-'+pad(d.fin))+'</div><div><b>Manos</b>'+d.manos+' → '+d.manos+' parte'+(d.manos>1?'s':'')+'</div>'+warns.map(w=>'<div class="warn">⚠ '+esc(w)+'</div>').join('')+'</div><p class="hint">Elige la mano arriba y pulsa «Guardar PDF»: sale en un folio A4 horizontal, sin fecha ni dirección web, listo para imprimir desde Archivos o Compartir → Imprimir. Desliza en horizontal para verlo entero.</p>';
   }catch(err){$('info').innerHTML='<div class="card err">'+esc(err.message||err)+'</div>'}
-});
+}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script></body></html>
